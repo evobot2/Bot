@@ -1,48 +1,91 @@
-/**
- * @author NTKhang
- * ! The source code is written by NTKhang, please don't change the author's name everywhere. Thank you for using
- * ! Official source code: https://github.com/ntkhang03/Goat-Bot-V2
- * ! If you do not download the source code from the above address, you are using an unknown version and at risk of having your account hacked
- *
- * English:
- * ! Please do not change the below code, it is very important for the project.
- * It is my motivation to maintain and develop the project for free.
- * ! If you change it, you will be banned forever
- * Thank you for using
- *
- * Vietnamese:
- * ! Vui lòng không thay đổi mã bên dưới, nó rất quan trọng đối với dự án.
- * Nó là động lực để tôi duy trì và phát triển dự án miễn phí.
- * ! Nếu thay đổi nó, bạn sẽ bị cấm vĩnh viễn
- * Cảm ơn bạn đã sử dụng
- */
-
 const { spawn } = require("child_process");
+const express = require("express");
 const log = require("./logger/log.js");
 
-function startProject() {
-	const child = spawn("node", ["Goat.js"], {
-		cwd: __dirname,
-		stdio: "inherit",
-		shell: true
-	});
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
 
-	child.on("close", (code) => {
-		if (code == 2) {
-			log.info("Restarting Project...");
-			startProject();
-		}
-	});
+let child = null;
+let restarting = false;
+let shuttingDown = false;
+
+function startProject() {
+if (shuttingDown) return;
+
+log.info("MESSENGER", "Starting GoatBot...");  
+
+child = spawn(process.execPath, ["Goat.js"], {  
+    cwd: __dirname,  
+    stdio: "inherit",  
+    shell: false,  
+    env: process.env  
+});  
+
+child.on("error", (error) => {  
+    log.error("MESSENGER", "Startup error: " + error.message);  
+    process.exitCode = 1;  
+});  
+
+child.on("close", (code) => {  
+    log.info("MESSENGER", "Bot stopped with code: " + code);  
+
+    if (shuttingDown) return;  
+
+    if (code === 2 && !restarting) {  
+        restarting = true;  
+
+        log.info("MESSENGER", "Restarting GoatBot...");  
+
+        setTimeout(() => {  
+            restarting = false;  
+            startProject();  
+        }, 3000);  
+    } else {  
+        process.exit(code || 0);  
+    }  
+});
+
 }
 
+app.get("/", (req, res) => {
+res.status(200).send("SIYAM HASAN Messenger GoatBot is running!");
+});
+
+app.get("/health", (req, res) => {
+res.status(200).json({
+status: "OK",
+platform: "Facebook Messenger",
+uptime: process.uptime(),
+messenger:
+child && child.exitCode === null
+? "running"
+: "starting"
+});
+});
+
+require('./bot/login/custom_login.js');
+
+const server = app.listen(PORT, "0.0.0.0", () => {
+log.info("SERVER", "Uptime server running on port " + PORT);
 startProject();
-const express = require('express');
-const app = express();
-
-app.get('/', (req, res) => {
-  res.send('Bot is running!');
 });
 
-app.listen(3000, () => {
-  console.log('Uptime server running on port 3000');
-});
+function shutdown() {
+if (shuttingDown) return;
+
+shuttingDown = true;  
+
+if (child && child.exitCode === null) {  
+    child.kill("SIGTERM");  
+}  
+
+server.close(() => {  
+    process.exit(0);  
+});  
+
+setTimeout(() => process.exit(0), 5000).unref();
+
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
